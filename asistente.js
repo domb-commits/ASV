@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asistente de Validación
 // @namespace    https://github.com/domb-commits/ASV
-// @version      1.6.7
+// @version      1.6.8
 // @description  Automatización y asistencia para validación de recetas
 // @author       You
 // @match        http://10.7.33.28/hlcm6/receta500.php
@@ -81,6 +81,24 @@
 	];
 
     // =========================================================================
+    // FRACCIONABLES: meds the IV compound unit can split/prepare (fraccionables_sam.csv)
+    // Rows containing one of these codes are highlighted yellow in the validation modal
+    // =========================================================================
+    const FRACCIONABLES = new Set([
+        "105-0053", // CASPOFUNGINA 70 MG FA IV
+        "105-0048", // ANFOTERICINA LIPOSOMAL 50 MG FA IV
+        "105-0046", // ANIDULAFUNGINA 100 MG FA. 30 ML IV
+        "105-0076", // DAPTOMICINA 500 MG FA IV
+        "105-0125", // COLISTIN BASE 100 MG FA IV
+        "105-0092", // ERTAPENEM 1G FA IV
+        "105-0050", // FLUCONAZOL 200 MG / 100ML FA IV
+        "105-0061", // LINEZOLID 600 MG / 300 ML FA IV
+        "105-0012", // PIPERACILINA + TAZOBACTAM 4.5 G FA IV
+        "108-0016", // FILGRASTIM 300 MCG/1 ML JERINGA SC
+        "108-0068"  // FILGRASTRIM 300 MCG / 1ML AMP VIA SC (SOLO TPH)
+    ]);
+
+    // =========================================================================
     // HOLIDAYS (non-working days besides Sat/Sun), format "YYYY-MM-DD"
     // Add the next year's dates to this list and bump @version to push them to all PCs.
     // =========================================================================
@@ -112,7 +130,7 @@
     const s = document.createElement("style");
     s.innerHTML = ".sam-btn{transition:all 0.2s; border:none !important; cursor:pointer; width:100% !important; display:block; text-align:center; box-sizing:border-box;}.sam-active{transform:translateY(2px);filter:brightness(0.9);}.sam-separator{border-top:1px solid #e9ecef;margin:4px 0;width:100%;}#sam-tooltip{position:fixed;background:#2d3436;color:#fff;padding:8px 12px;border-radius:6px;font-size:11px;z-index:2147483647;pointer-events:none;display:none;max-width:220px;box-shadow:0 4px 12px rgba(0,0,0,0.2);line-height:1.4;font-family:sans-serif;} .sam-input{border:1px solid #ced4da; border-radius:4px; padding:8px; font-size:11px; width:100% !important; box-sizing:border-box; background:#fff !important; color:#333 !important;} .sam-input:focus{outline:2px solid #a2c2e8 !important; border-color:transparent !important;}";
     // Keep in sync with @version above (@grant none → GM_info is unavailable)
-    const SCRIPT_VERSION = "1.6.7";
+    const SCRIPT_VERSION = "1.6.8";
 
     s.innerHTML += `
     .sam-tree{position:absolute;left:0;bottom:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:0.09;}
@@ -124,6 +142,8 @@
     .sam-ver{font-size:9px;font-weight:600;color:#2e7d32;background:#fff;border:1px solid #a5d6a7;border-radius:8px;padding:1px 6px;margin-left:6px;letter-spacing:0;text-shadow:none;display:inline-block;line-height:11px;vertical-align:middle;}
     .sam-days-hl{background:#ffe69c !important;outline:2px solid #e0a800;outline-offset:-2px;animation:sam-pulse 1.4s ease-in-out infinite;}
     @keyframes sam-pulse{0%,100%{outline-color:#e0a800;}50%{outline-color:#fff3cd;}}
+    tr.sam-fraccionable > td{background-color:#fff3cd !important;}
+    .sam-frac-badge{display:inline-block;margin-top:14px;padding:6px 16px;background:#ffe69c;color:#856404;border:1px solid #e0a800;border-radius:12px;font-size:12px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;line-height:1.2;font-family:'Segoe UI',Tahoma,sans-serif;}
     @media (prefers-reduced-motion: reduce){.sam-bulb{animation:none;opacity:1;}.sam-flake{animation:none;}.sam-days-hl{animation:none;}}
     `;
     document.head.appendChild(s);
@@ -1073,6 +1093,39 @@
     }
 
     // ==========================================
+    // FRACCIONABLE ROW HIGHLIGHT (idempotent: .sam-fraccionable / .sam-frac-badge)
+    // ==========================================
+    function processFraccionables() {
+        document.querySelectorAll('select[id^="cbo_farmaco_"]').forEach(sel => {
+            const tr = sel.closest('tr');
+            if (!tr) return;
+
+            // Match the med code from the selected value, falling back to the option text
+            const selText = sel.options[sel.selectedIndex]?.text || "";
+            const m = (sel.value || "").match(/\d{3}-\d{4}/) || selText.match(/\d{3}-\d{4}/);
+            const isFrac = !!m && FRACCIONABLES.has(m[0]);
+            const badge = tr.querySelector('.sam-frac-badge');
+
+            if (isFrac) {
+                tr.classList.add('sam-fraccionable');
+                if (!badge) {
+                    const td = sel.closest('td');
+                    if (td) {
+                        const b = document.createElement('div');
+                        b.className = 'sam-frac-badge';
+                        b.textContent = 'Fraccionable';
+                        td.appendChild(b);
+                    }
+                }
+            } else {
+                // The med may have been swapped (e.g. PA change), so clean up stale marks
+                tr.classList.remove('sam-fraccionable');
+                if (badge) badge.remove();
+            }
+        });
+    }
+
+    // ==========================================
     // COMBINED BACKGROUND INTERVAL
     // ==========================================
     setInterval(() => {
@@ -1100,6 +1153,9 @@
 
         // B. Handle live DOSIS / KG calculation inside validation modal
         processDosisPeso();
+
+        // B2. Highlight rows for meds the IV compound unit can prepare
+        processFraccionables();
 
         // C. Re-fit the title-bar Christmas lights if the bar width changed
         buildLights();
