@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asistente de Validación
 // @namespace    https://github.com/domb-commits/ASV
-// @version      1.6.10
+// @version      1.6.11
 // @description  Automatización y asistencia para validación de recetas
 // @author       You
 // @match        http://10.7.33.28/hlcm6/receta500.php
@@ -133,7 +133,7 @@
     const s = document.createElement("style");
     s.innerHTML = ".sam-btn{transition:all 0.2s; border:none !important; cursor:pointer; width:100% !important; display:block; text-align:center; box-sizing:border-box;}.sam-active{transform:translateY(2px);filter:brightness(0.9);}.sam-separator{border-top:1px solid #e9ecef;margin:4px 0;width:100%;}#sam-tooltip{position:fixed;background:#2d3436;color:#fff;padding:8px 12px;border-radius:6px;font-size:11px;z-index:2147483647;pointer-events:none;display:none;max-width:220px;box-shadow:0 4px 12px rgba(0,0,0,0.2);line-height:1.4;font-family:sans-serif;} .sam-input{border:1px solid #ced4da; border-radius:4px; padding:8px; font-size:11px; width:100% !important; box-sizing:border-box; background:#fff !important; color:#333 !important;} .sam-input:focus{outline:2px solid #a2c2e8 !important; border-color:transparent !important;}";
     // Keep in sync with @version above (@grant none → GM_info is unavailable)
-    const SCRIPT_VERSION = "1.6.10";
+    const SCRIPT_VERSION = "1.6.11";
 
     s.innerHTML += `
     .sam-tree{position:absolute;left:0;bottom:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:0.09;}
@@ -615,6 +615,7 @@
     },100);
 
     const as = () => {
+        const changed = []; // caller fires 'change' once the quantities are final
         const total_sw = [...MASTER_PA, ...sw];
         if(total_sw.length){
             document.querySelectorAll('select[id^="cbo_farmaco_"]').forEach(sel => {
@@ -624,15 +625,16 @@
                     let opt = Array.from(sel.options).find(opt => opt.text.includes(m.d)||opt.value.includes(m.d));
                     if(opt){
                         sel.value = opt.value;
-                        if(window.jQuery) window.jQuery(sel).trigger('change');
+                        changed.push(sel);
                     }else{
                         let no = new Option(m.d,m.d,!0,!0);
                         sel.appendChild(no);
-                        if(window.jQuery) window.jQuery(sel).trigger('change');
+                        changed.push(sel);
                     }
                 }
             });
         }
+        return changed;
     };
 
     const m_as = () => {
@@ -771,6 +773,9 @@
 
         // 2. Wait 50 milliseconds for the system to finish inserting its numbers
         setTimeout(() => {
+            // 3. Apply PA changes first, so the single-unit rule checks the substituted drug
+            const swapped = as();
+
             document.querySelectorAll('input.class_valida').forEach(inp => {
                 let tr = inp.closest('tr');
                 if(!tr) return;
@@ -802,20 +807,23 @@
                     }
                 }
             });
+
+            // 4. Notify the system of drug changes last, so the lot reload receives the final quantity
+            if(window.jQuery) swapped.forEach(sel => window.jQuery(sel).trigger('change'));
         }, 50);
     };
 
-    o.appendChild(v("VALIDAR SUGERIDA","#f1f3f5",()=>multi(1),!1,null,"#495057","Copia la cantidad sugerida a la validada"));
+    o.appendChild(v("VALIDAR SUGERIDA","#f1f3f5",()=>multi(1),!1,null,"#495057","Copia la cantidad sugerida a la validada y aplica cambios PA"));
 
     const rowM = document.createElement("div");
     rowM.style.cssText = "display:flex;gap:6px;width:100%;";
-    rowM.appendChild(v("X 2D","#f8f9fa",()=>multi(2),!1,"1","#495057","Multiplica dosis sugerida por 2"));
-    rowM.appendChild(v("X 3D","#f8f9fa",()=>multi(3),!1,"1","#495057","Multiplica dosis sugerida por 3"));
-    rowM.appendChild(v("X 4D","#f8f9fa",()=>multi(4),!1,"1","#495057","Multiplica dosis sugerida por 4"));
+    rowM.appendChild(v("X 2D","#f8f9fa",()=>multi(2),!1,"1","#495057","Multiplica dosis sugerida por 2 y aplica cambios PA"));
+    rowM.appendChild(v("X 3D","#f8f9fa",()=>multi(3),!1,"1","#495057","Multiplica dosis sugerida por 3 y aplica cambios PA"));
+    rowM.appendChild(v("X 4D","#f8f9fa",()=>multi(4),!1,"1","#495057","Multiplica dosis sugerida por 4 y aplica cambios PA"));
     o.appendChild(rowM);
 
-    o.appendChild(v("VALIDAR Y CERRAR","#d4edda",async()=>{as();const e=document.getElementById("btn_validar_receta");if(e){e.click();await new Promise(r=>setTimeout(r,500));const t=document.querySelector(".swal2-confirm");if(t)t.click();await new Promise(r=>setTimeout(r,400));const n=document.querySelector('.btn-close[data-bs-dismiss=\"modal\"]');if(n)n.click()}},!0,null,"#155724","Aplica cambios PA, valida y cierra la ventana"));
-    o.appendChild(v("VALIDAR URGENCIAS","#d1ecf1",async()=>{as();const b=document.getElementById("bodega_hospitalizado");if(b){b.value="90";if(typeof seleccionarBodega==="function")seleccionarBodega("90");if(window.jQuery)window.jQuery(b).trigger("change")}await new Promise(r=>setTimeout(r,400));const e=document.getElementById("btn_validar_receta");if(e){e.click();await new Promise(r=>setTimeout(r,500));const t=document.querySelector(".swal2-confirm");if(t)t.click()}},!0,null,"#0c5460","Cambia a Bodega 90 y valida"));
+    o.appendChild(v("VALIDAR Y CERRAR","#d4edda",async()=>{const e=document.getElementById("btn_validar_receta");if(e){e.click();await new Promise(r=>setTimeout(r,500));const t=document.querySelector(".swal2-confirm");if(t)t.click();await new Promise(r=>setTimeout(r,400));const n=document.querySelector('.btn-close[data-bs-dismiss=\"modal\"]');if(n)n.click()}},!0,null,"#155724","Valida y cierra la ventana"));
+    o.appendChild(v("VALIDAR URGENCIAS","#d1ecf1",async()=>{const b=document.getElementById("bodega_hospitalizado");if(b){b.value="90";if(typeof seleccionarBodega==="function")seleccionarBodega("90");if(window.jQuery)window.jQuery(b).trigger("change")}await new Promise(r=>setTimeout(r,400));const e=document.getElementById("btn_validar_receta");if(e){e.click();await new Promise(r=>setTimeout(r,500));const t=document.querySelector(".swal2-confirm");if(t)t.click()}},!0,null,"#0c5460","Cambia a Bodega 90 y valida"));
     
 	const sep2 = document.createElement("div");
     sep2.className = "sam-separator";
